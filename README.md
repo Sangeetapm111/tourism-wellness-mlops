@@ -33,21 +33,22 @@ The jobs run in sequence. The workflow publishes a model only if held-out buyer-
 ## Repository structure
 
 ```text
-.github/
-└── workflows/
-    └── pipeline.yml
-tourism_project/
-├── requirements.txt
-├── data/
-│   └── tourism.csv
-├── model_building/
-│   ├── data_register.py
-│   ├── prep.py
-│   └── train.py
-└── deployment/
-    ├── app.py
-    ├── requirements.txt
-    └── best_tourism_model_v1.joblib
+tourism-wellness-mlops/
+├── .github/workflows/
+│   └── pipeline.yml
+├── tourism_project/
+│   ├── data/
+│   │   └── tourism.csv
+│   ├── deployment/
+│   │   ├── app.py
+│   │   ├── best_tourism_model_v1.joblib
+│   │   └── requirements.txt
+│   ├── model_building/
+│   │   ├── data_register.py
+│   │   ├── prep.py
+│   │   └── train.py
+│   └── requirements.txt
+└── README.md
 ```
 
 ## Data preparation
