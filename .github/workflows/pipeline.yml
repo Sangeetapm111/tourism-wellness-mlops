@@ -1,0 +1,107 @@
+name: Tourism Project Pipeline
+
+on:
+  push:
+    branches:
+      - main            # Automatically triggers on push to the main branch
+  workflow_dispatch:    # Lets you click "Run workflow" in the Actions tab
+
+# The training job commits the model back to the repo, so it needs write access
+permissions:
+  contents: write
+
+# The notebook pushes files one commit at a time; without this, every commit would start
+# its own run. Only the newest run is kept, which also avoids two runs racing to push a model.
+concurrency:
+  group: tourism-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ---------- JOB 1: Data Registration ----------
+  register-dataset:
+    name: Register Dataset
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Dependencies
+        run: pip install -r tourism_project/requirements.txt
+      - name: Register Dataset
+        run: python tourism_project/model_building/data_register.py
+      - name: Upload Registered Dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: registered-data
+          path: tourism_project/data/tourism.csv
+
+  # ---------- JOB 2: Data Preparation ----------
+  data-prep:
+    name: Data Preparation
+    needs: register-dataset          # Runs only if registration (the schema gate) passed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Dependencies
+        run: pip install -r tourism_project/requirements.txt
+      - name: Run Data Preparation
+        run: python tourism_project/model_building/prep.py
+      - name: Upload Train Test Splits
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-splits
+          path: |
+            Xtrain.csv
+            Xtest.csv
+            ytrain.csv
+            ytest.csv
+          retention-days: 7          # Kept long enough for the training job and any re-run
+
+  # ---------- JOB 3: Model Training + MLflow Tracking + Commit Model ----------
+  model-training:
+    name: Model Training
+    needs: data-prep                 # Waits for the splits from Job 2
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Dependencies
+        run: pip install -r tourism_project/requirements.txt
+      - name: Download Train Test Splits
+        uses: actions/download-artifact@v4
+        with:
+          name: data-splits          # Brings Xtrain/Xtest/ytrain/ytest into the repo root
+      - name: Start MLflow Server
+        run: |
+          nohup mlflow ui --host 0.0.0.0 --port 5000 &  # Run MLflow UI in the background
+          sleep 5                                       # Give the server a moment to start
+      - name: Model Building
+        run: python tourism_project/model_building/train.py
+      - name: Validate Saved Model     # Test before push: the model must load and score sample rows
+        run: |
+          python -c "import joblib, pandas as pd; m = joblib.load('tourism_project/deployment/best_tourism_model_v1.joblib'); p = m.predict_proba(pd.read_csv('Xtest.csv').head(5))[:, 1]; assert ((p >= 0) & (p <= 1)).all(); print('Model loads and predicts:', p.round(3))"
+      - name: Upload MLflow Tracking Data   # Keeps the run history after the runner shuts down
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-tracking
+          path: |
+            mlruns/
+            mlartifacts/
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Commit Trained Model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add tourism_project/deployment/best_tourism_model_v1.joblib
+          git commit -m "Add trained model [skip ci]" || echo "No changes to commit"
+          git pull --rebase origin main   # Pick up any commit made while training ran
+          git push
