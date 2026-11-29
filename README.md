@@ -121,4 +121,4 @@ python -m streamlit run tourism_project/deployment/app.py
 
 ## Tech stack
 
-Python 3.11 · pandas · scikit-learn · XGBoost · MLflow · GitHub Actions · Streamlit Community CloudCloud
+Python 3.11 · pandas · scikit-learn · XGBoost · MLflow · GitHub Actions · Streamlit Community Cloud
